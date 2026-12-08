@@ -1,0 +1,504 @@
+openapi: "3.1.0"
+info:
+  title: "BPE Process Engine API"
+  version: "1.0.0"
+security: [{"DemoUser":[]}]
+paths:
+  "/health":
+    get:
+      operationId: "health"
+      description: "Доступен без заголовка пользователя."
+      security: []
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Health"
+  "/api/definitions":
+    get:
+      operationId: "listDefinitions"
+      description: "Все демопользователи. Сортировка по key."
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items:
+                  "$ref": "#/components/schemas/DefinitionSummary"
+        "401":
+          "$ref": "#/components/responses/Problem"
+        "503":
+          "$ref": "#/components/responses/Problem"
+  "/api/definitions/{key}/versions/{version}":
+    get:
+      operationId: "getDefinition"
+      description: "Все демопользователи."
+      parameters: [{"name":"key","in":"path","required":true,"schema":{"type":"string"}},{"name":"version","in":"path","required":true,"schema":{"type":"integer","minimum":1}}]
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Definition"
+        "401":
+          "$ref": "#/components/responses/Problem"
+        "404":
+          "$ref": "#/components/responses/Problem"
+        "503":
+          "$ref": "#/components/responses/Problem"
+  "/api/definitions/{key}/versions":
+    post:
+      operationId: "publishDefinition"
+      description: "Только supervisor. Сервер назначает следующую версию."
+      parameters: [{"name":"key","in":"path","required":true,"schema":{"type":"string"}}]
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/PublishRequest"
+      responses:
+        "201":
+          description: "Created"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Definition"
+        "400":
+          "$ref": "#/components/responses/Problem"
+        "401":
+          "$ref": "#/components/responses/Problem"
+        "403":
+          "$ref": "#/components/responses/Problem"
+        "409":
+          "$ref": "#/components/responses/Problem"
+        "422":
+          "$ref": "#/components/responses/Problem"
+        "503":
+          "$ref": "#/components/responses/Problem"
+  "/api/instances":
+    post:
+      operationId: "startInstance"
+      description: "Только student. Версия указывается явно."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/StartRequest"
+      responses:
+        "201":
+          description: "Created"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Instance"
+        "400":
+          "$ref": "#/components/responses/Problem"
+        "401":
+          "$ref": "#/components/responses/Problem"
+        "403":
+          "$ref": "#/components/responses/Problem"
+        "404":
+          "$ref": "#/components/responses/Problem"
+        "409":
+          "$ref": "#/components/responses/Problem"
+        "503":
+          "$ref": "#/components/responses/Problem"
+  "/api/instances/{id}":
+    get:
+      operationId: "getInstance"
+      description: "Автор, supervisor или исполнитель задачи экземпляра."
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Instance"
+        "401":
+          "$ref": "#/components/responses/Problem"
+        "403":
+          "$ref": "#/components/responses/Problem"
+        "404":
+          "$ref": "#/components/responses/Problem"
+        "503":
+          "$ref": "#/components/responses/Problem"
+  "/api/instances/{id}/history":
+    get:
+      operationId: "getHistory"
+      description: "Автор, supervisor или исполнитель задачи экземпляра."
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items:
+                  "$ref": "#/components/schemas/HistoryItem"
+        "401":
+          "$ref": "#/components/responses/Problem"
+        "403":
+          "$ref": "#/components/responses/Problem"
+        "404":
+          "$ref": "#/components/responses/Problem"
+        "503":
+          "$ref": "#/components/responses/Problem"
+  "/api/instances/{id}/pause":
+    post:
+      operationId: "pauseInstance"
+      description: "Автор или supervisor."
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/InstanceCommandRequest"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Instance"
+        "400":
+          "$ref": "#/components/responses/Problem"
+        "401":
+          "$ref": "#/components/responses/Problem"
+        "403":
+          "$ref": "#/components/responses/Problem"
+        "404":
+          "$ref": "#/components/responses/Problem"
+        "409":
+          "$ref": "#/components/responses/Problem"
+        "503":
+          "$ref": "#/components/responses/Problem"
+  "/api/instances/{id}/resume":
+    post:
+      operationId: "resumeInstance"
+      description: "Автор или supervisor."
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/InstanceCommandRequest"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Instance"
+        "400":
+          "$ref": "#/components/responses/Problem"
+        "401":
+          "$ref": "#/components/responses/Problem"
+        "403":
+          "$ref": "#/components/responses/Problem"
+        "404":
+          "$ref": "#/components/responses/Problem"
+        "409":
+          "$ref": "#/components/responses/Problem"
+        "503":
+          "$ref": "#/components/responses/Problem"
+  "/api/instances/{id}/cancel":
+    post:
+      operationId: "cancelInstance"
+      description: "Автор или supervisor."
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/InstanceCommandRequest"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Instance"
+        "400":
+          "$ref": "#/components/responses/Problem"
+        "401":
+          "$ref": "#/components/responses/Problem"
+        "403":
+          "$ref": "#/components/responses/Problem"
+        "404":
+          "$ref": "#/components/responses/Problem"
+        "409":
+          "$ref": "#/components/responses/Problem"
+        "503":
+          "$ref": "#/components/responses/Problem"
+  "/api/tasks":
+    get:
+      operationId: "listTasks"
+      description: "Открытые задачи пользователя. assigneeId должен совпадать с X-User-Id. Сортировка по id."
+      parameters: [{"name":"assigneeId","in":"query","required":true,"schema":{"type":"string"}}]
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items:
+                  "$ref": "#/components/schemas/Task"
+        "401":
+          "$ref": "#/components/responses/Problem"
+        "403":
+          "$ref": "#/components/responses/Problem"
+        "503":
+          "$ref": "#/components/responses/Problem"
+  "/api/tasks/{id}/complete":
+    post:
+      operationId: "completeTask"
+      description: "Только исполнитель задачи."
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/CompleteTaskRequest"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Instance"
+        "400":
+          "$ref": "#/components/responses/Problem"
+        "401":
+          "$ref": "#/components/responses/Problem"
+        "403":
+          "$ref": "#/components/responses/Problem"
+        "404":
+          "$ref": "#/components/responses/Problem"
+        "409":
+          "$ref": "#/components/responses/Problem"
+        "503":
+          "$ref": "#/components/responses/Problem"
+components:
+  securitySchemes:
+    DemoUser:
+      type: "apiKey"
+      in: "header"
+      name: "X-User-Id"
+      description: "student, secretary или supervisor"
+  responses:
+    Problem:
+      description: "Ошибка API. При invalid_definition содержит errors."
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/ApiProblem"
+  schemas:
+    Health:
+      type: "object"
+      required: ["status"]
+      properties:
+        status:
+          type: "string"
+          const: "ok"
+    DefinitionSummary:
+      type: "object"
+      required: ["key","name","latestVersion"]
+      properties:
+        key:
+          type: "string"
+        name:
+          type: "string"
+        latestVersion:
+          type: "integer"
+          minimum: 1
+    Definition:
+      type: "object"
+      required: ["key","version","name","bpmnXml","nodeSettings","transitionSettings","publishedAt"]
+      properties:
+        key:
+          type: "string"
+        version:
+          type: "integer"
+          minimum: 1
+        name:
+          type: "string"
+        bpmnXml:
+          type: "string"
+        nodeSettings:
+          type: "object"
+          additionalProperties: true
+        transitionSettings:
+          type: "object"
+          additionalProperties: true
+        publishedAt:
+          type: "string"
+          format: "date-time"
+    Instance:
+      type: "object"
+      required: ["id","definitionKey","version","status","activeNodeIds","revision","outcome","input","results","createdBy"]
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        definitionKey:
+          type: "string"
+        version:
+          type: "integer"
+          minimum: 1
+        status:
+          type: "string"
+          enum: ["Running","Paused","Completed","Cancelled","Failed"]
+        activeNodeIds:
+          type: "array"
+          items:
+            type: "string"
+          uniqueItems: true
+        revision:
+          type: "integer"
+          format: "int64"
+          minimum: 0
+        outcome:
+          type: ["string","null"]
+        input:
+          type: "object"
+          additionalProperties: true
+        results:
+          type: "object"
+          additionalProperties: true
+        createdBy:
+          type: "string"
+    Task:
+      type: "object"
+      required: ["id","instanceId","nodeId","assigneeId","status","result"]
+      properties:
+        id:
+          type: "string"
+        instanceId:
+          type: "string"
+        nodeId:
+          type: "string"
+        assigneeId:
+          type: "string"
+        status:
+          type: "string"
+          enum: ["Open","Completed","Cancelled"]
+        result:
+          type: ["object","null"]
+    HistoryItem:
+      type: "object"
+      required: ["sequence","kind","at","actorId","status","nodeId","fromNodeId","toNodeId","taskId"]
+      properties:
+        sequence:
+          type: "integer"
+          format: "int64"
+          minimum: 1
+        kind:
+          type: "string"
+          enum: ["Started","FlowTaken","TaskAssigned","TaskCompleted","ServiceRequested","ServiceCompleted","Paused","Resumed","Completed","Cancelled","Failed"]
+        at:
+          type: "string"
+          format: "date-time"
+        actorId:
+          type: "string"
+        status:
+          type: "string"
+          enum: ["Running","Paused","Completed","Cancelled","Failed"]
+        nodeId:
+          type: ["string","null"]
+        fromNodeId:
+          type: ["string","null"]
+        toNodeId:
+          type: ["string","null"]
+        taskId:
+          type: ["string","null"]
+    PublishRequest:
+      type: "object"
+      required: ["commandId","bpmnXml","nodeSettings","transitionSettings"]
+      properties:
+        commandId:
+          type: "string"
+          format: "uuid"
+        bpmnXml:
+          type: "string"
+        nodeSettings:
+          type: "object"
+          additionalProperties: true
+        transitionSettings:
+          type: "object"
+          additionalProperties: true
+    StartRequest:
+      type: "object"
+      required: ["commandId","definitionKey","version","input"]
+      properties:
+        commandId:
+          type: "string"
+          format: "uuid"
+        definitionKey:
+          type: "string"
+        version:
+          type: "integer"
+          minimum: 1
+        input:
+          type: "object"
+          additionalProperties: true
+    CompleteTaskRequest:
+      type: "object"
+      required: ["commandId","result"]
+      properties:
+        commandId:
+          type: "string"
+          format: "uuid"
+        result:
+          type: "object"
+          additionalProperties: true
+    InstanceCommandRequest:
+      type: "object"
+      required: ["commandId"]
+      properties:
+        commandId:
+          type: "string"
+          format: "uuid"
+    ApiProblem:
+      type: "object"
+      required: ["type","title","status","detail","code"]
+      properties:
+        type:
+          type: "string"
+          const: "about:blank"
+        title:
+          type: "string"
+        status:
+          type: "integer"
+        detail:
+          type: "string"
+        code:
+          type: "string"
+          enum: ["bad_request","unauthorized","forbidden","not_found","invalid_state","command_conflict","invalid_definition","store_unavailable"]
+        errors:
+          type: "array"
+          items:
+            "$ref": "#/components/schemas/GraphError"
+    GraphError:
+      type: "object"
+      required: ["code","message","elementId"]
+      properties:
+        code:
+          type: "string"
+        message:
+          type: "string"
+        elementId:
+          type: ["string","null"]

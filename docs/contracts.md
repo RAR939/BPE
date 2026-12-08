@@ -1,36 +1,79 @@
 # Контракты движка процессов
 
-Предлагаемые контракты для совместной реализации. Сейчас реализован только `GET /health` с ответом `{"status":"ok"}`.
+[OpenAPI 3.1](openapi.yaml) описывает маршруты и JSON-схемы. Запущенное API отдаёт этот файл по `GET /openapi.yaml`.
 
-## Определение процесса
+## Доступ и маршруты
 
-Редактор публикует BPMN XML и настройки элементов по BPMN ID. Сервер проверяет их соответствие и строит граф исполнения. Каждая опубликованная версия неизменяема. Экземпляр хранит ключ и номер версии, а интерфейс загружает XML по этой паре.
+Для каждого запроса к `/api` укажите ровно один `X-User-Id` со значением `student`, `secretary` или `supervisor`. Это идентификация учебного стенда. Успешные ответы используют `application/json`, camelCase, UTC ISO 8601 и регистр строковых статусов из таблицы.
 
-Поддерживаем стартовые и конечные события, пользовательские и автоматические задачи, последовательные переходы, условные развилки с выходом по умолчанию и парные параллельные шлюзы. Граф первой версии ациклический. Метаданные пользовательской задачи содержат `assigneeId`, автоматической — `actionKey`. Простое условие содержит имя поля или путь к результату шага, оператор сравнения и значение. Группа `all` требует выполнения всех входящих в неё простых условий. Пример находится в `demo/definitions`.
+| Метод и путь | Успех | Доступ |
+| --- | --- | --- |
+| `GET /health` | 200, `{"status":"ok"}` | Любой |
+| `GET /api/definitions` | 200, DefinitionSummary[] | Все демопользователи |
+| `GET /api/definitions/{key}/versions/{version}` | 200, Definition | Все демопользователи |
+| `POST /api/definitions/{key}/versions` | 201, Definition | supervisor |
+| `POST /api/instances` | 201, Instance | student |
+| `GET /api/instances/{id}` | 200, Instance | Автор, supervisor, назначенный исполнитель |
+| `GET /api/instances/{id}/history` | 200, HistoryItem[] | Автор, supervisor, назначенный исполнитель |
+| `GET /api/tasks?assigneeId={user}` | 200, Task[] | assigneeId должен совпадать с X-User-Id |
+| `POST /api/tasks/{id}/complete` | 200, Instance | Исполнитель задачи |
+| `POST /api/instances/{id}/pause` | 200, Instance | Автор или supervisor |
+| `POST /api/instances/{id}/resume` | 200, Instance | Автор или supervisor |
+| `POST /api/instances/{id}/cancel` | 200, Instance | Автор или supervisor |
 
-## Состояние и повторные команды
+Определения сортируются по `key`, задачи по `id`, история по `sequence`. Списки возвращаются без обёртки. Пустой список имеет вид `[]`.
 
-Снимок экземпляра содержит статус, входные данные, результаты шагов по ID узла, токены, задачи, историю, результаты обработанных команд и ожидающие действия. Статусы — `Running`, `Paused`, `Completed`, `Cancelled` и `Failed`. Параллельный шлюз объединения выпускает один токен после прибытия всех ожидаемых веток.
+## Запросы и ответы
 
-Сохранение перехода условно по ревизии. При конфликте обработчик загружает актуальный снимок и повторно проверяет применимость команды. Изменяющий запрос принимает `commandId`; повтор запроса возвращает сохранённый результат. Для повторов внешнего вызова используется стабильный ID задания. Пауза удерживает обработанный результат до возобновления. Отмена закрывает открытые задачи и прекращает продвижение экземпляра.
-
-Участники, отвечающие за API и хранилище, согласуют способ условной записи с командой метаграфовой платформы.
-
-## Маршруты API
-
-| Метод и путь | Назначение |
+| Тип | Поля |
 | --- | --- |
-| `POST /api/definitions/{key}/versions` | Опубликовать BPMN XML и настройки. |
-| `GET /api/definitions` | Список определений и последних версий. |
-| `GET /api/definitions/{key}/versions/{version}` | XML и настройки конкретной версии. |
-| `POST /api/instances` | Запустить указанную версию с входными данными. |
-| `GET /api/instances/{id}` | Статус, версия и массив `activeNodeIds`. |
-| `GET /api/instances/{id}/history` | Упорядоченная история переходов. |
-| `GET /api/tasks?assigneeId=…` | Задачи исполнителя. |
-| `POST /api/tasks/{id}/complete` | Завершить задачу с результатом. |
-| `POST /api/instances/{id}/pause` | Приостановить экземпляр. |
-| `POST /api/instances/{id}/resume` | Возобновить экземпляр. |
-| `POST /api/instances/{id}/cancel` | Отменить экземпляр. |
-| `GET /health` | Проверить доступность API. |
+| PublishRequest | commandId, bpmnXml, nodeSettings, transitionSettings |
+| StartRequest | commandId, definitionKey, version, input |
+| CompleteTaskRequest | commandId, result |
+| InstanceCommandRequest | commandId |
+| DefinitionSummary | key, name, latestVersion |
+| Definition | key, version, name, bpmnXml, nodeSettings, transitionSettings, publishedAt |
+| Instance | id, definitionKey, version, status, activeNodeIds, revision, outcome, input, results, createdBy |
+| Task | id, instanceId, nodeId, assigneeId, status, result |
+| HistoryItem | sequence, kind, at, actorId, status, nodeId, fromNodeId, toNodeId, taskId |
 
-Ошибки возвращаются в формате `ProblemDetails`. Ошибки определения содержат BPMN ID, если проблема относится к конкретному элементу.
+`commandId` — UUID. При запуске передайте явную положительную версию. Для `department-approval` входные поля `title` и `description` — строки. Пустой `title` передаётся во внешний сервис. Результат проверки пользователя содержит булево `approved`.
+
+Статусы экземпляра — `Running`, `Paused`, `Completed`, `Cancelled`, `Failed`. Статусы задачи — `Open`, `Completed`, `Cancelled`. `activeNodeIds` перечисляет уникальные ID активных токенов в ordinal-порядке, включая ожидающее объединение, и пуст в конечном состоянии. `outcome` содержит ID конечного узла либо null. `result` задачи — объект либо null. Неприменимые ссылки истории имеют значение null. История нумеруется с 1. Автоматический результат записывается от имени `system`.
+
+## Публикация BPMN
+
+Ключ берётся из URL, имя из атрибута `process.name` с запасным значением из ключа. XML сохраняется целиком, включая расстановку элементов диаграммы. Обе карты настроек обязательны и допускают `{}`. Ключами карт служат ID элементов. `nodeSettings` задаёт `assigneeId` и `actionKey`, а `transitionSettings` задаёт `condition`. Демо находится в `demo/definitions`.
+
+Поддерживаются один процесс с одним стартом, конечные события, пользовательские и сервисные задачи, последовательные переходы, исключающие шлюзы с обязательным BPMN default и парные параллельные шлюзы. Циклы, вложенные параллельные блоки и неподдерживаемые XML-элементы отклоняются. DTD запрещены. Условия — скалярное сравнение `eq` по пути `input.*` или `results.<nodeId>.*`, либо непустая группа `all` из таких сравнений. При нескольких совпадениях ядро выбирает наименьший ordinal ID перехода.
+
+## Ошибки
+
+Ответы используют `application/problem+json` с полями `type` (about:blank), `title`, `status`, `detail`, `code`. При 422 добавляется `errors[]` с полями `code`, `message`, `elementId` (строка либо null).
+
+| Статус | Код | Причина |
+| --- | --- | --- |
+| 400 | bad_request | Некорректный JSON или поле запроса |
+| 401 | unauthorized | Отсутствующий или неизвестный пользователь |
+| 403 | forbidden | Недостаточно прав |
+| 404 | not_found | Ресурс отсутствует |
+| 409 | invalid_state | Переход недопустим |
+| 409 | command_conflict | UUID уже связан с другим запросом пользователя |
+| 422 | invalid_definition | Недопустимый BPMN или настройки графа |
+| 503 | store_unavailable | Хранилище недоступно или исчерпаны попытки CAS |
+
+## Идемпотентность и фоновые вызовы
+
+Ключ квитанции состоит из пользователя и UUID команды. Отпечаток SHA-256 учитывает HTTP-метод, путь без query и JSON с рекурсивно отсортированными ключами. Повтор возвращает исходные статус и тело. Квитанция сохраняется атомарно вместе с записью успешной команды. При конфликте CAS переход вычисляется заново по свежему снимку, до трёх попыток записи.
+
+Внешняя проверка получает POST `/validate-request` с `jobId`, `instanceId`, `nodeId`, `input` и отвечает 200 с булевым `valid`. Публикатор отправляет POST `/process-events` с `eventId`, `instanceId`, `definitionKey`, `version`, `historyItem` и ожидает 204. Заголовок `Idempotency-Key` равен ID задания или события. ID события имеет формат `{instanceId}:{sequence}`.
+
+Тайм-аут HTTP-вызова составляет 5 секунд. Сетевой сбой, 429 или 5xx при проверке повторяется через 1 и 2 секунды, всего до трёх вызовов. Терминальный сбой проверки передаётся ядру. Доставка события после трёх неудач получает статус `Failed` без изменения статуса процесса. Выдача задания использует lease на 30 секунд. Результат проверки и её закрытие фиксируются одним CAS после проверки актуального lease. Пауза удерживает результат до возобновления, а отмена исключает применение позднего ответа.
+
+Адреса сервисов задаются через `Integrations__ValidationBaseUrl` и `Integrations__EventsBaseUrl`. На стенде `BPE__DemoFailValidation=true` включает заголовок `X-Demo-Fail: true` для проверки.
+
+## Подключение хранилища
+
+API получает `IProcessStore` из DI. С поставкой `Local/StorageRegistration.cs` подключается `AddProcessStorage`, использующий `Store__Mode` и `Store__SqlitePath`. В исходной ветке порт представлен условно компилируемым контрактом для API-тестов. При появлении `Ports/IProcessStore.cs` эта копия отключается. Без регистрации хранилища `/health` и OpenAPI доступны, а операции с состоянием возвращают `store_unavailable`.
+
+API-тесты запускаются отдельно через `dotnet test tests/ProcessEngine.Api.Tests/ProcessEngine.Api.Tests.csproj`.
