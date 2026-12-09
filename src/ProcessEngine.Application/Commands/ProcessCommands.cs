@@ -108,9 +108,9 @@ public sealed class ProcessCommands(IProcessStore store, Engine engine, TimeProv
             var record = await store.GetInstanceAsync(lease.InstanceId, ct);
             if (record is null || IsTerminal(record.State.Status))
                 return;
-            var work = record.Work.SingleOrDefault(w => w.Id == lease.Item.Id && w.Kind == WorkKind.ServiceTask);
+            var work = record.Work.SingleOrDefault(w => w.Id == lease.WorkItem.Id && w.Kind == WorkKind.ServiceTask);
             var now = time.GetUtcNow();
-            if (work is null || work.Status != WorkStatus.Leased || work.LeaseId != lease.Item.LeaseId ||
+            if (work is null || work.Status != WorkStatus.Leased || work.LeaseId != lease.WorkItem.LeaseId ||
                 work.LeaseUntil is not { } expiration || expiration <= now)
                 return;
             var definition = await GetDefinitionAsync(record.DefinitionKey, record.Version, ct);
@@ -215,7 +215,7 @@ public sealed class ProcessCommands(IProcessStore store, Engine engine, TimeProv
         return record with { State = transition.State, History = [.. record.History, .. transition.NewHistory], Work = work };
     }
 
-    private static WorkItem NewWork<T>(string id, WorkKind kind, T payload, DateTimeOffset now) =>
+    private static WorkItem NewWork<T>(string id, string kind, T payload, DateTimeOffset now) =>
         new(id, kind, WorkStatus.Pending, JsonSerializer.SerializeToElement(payload, Json), 0, now);
 
     public async Task<CommandReceipt?> ReplayAsync(CommandReceipt request, CancellationToken ct)

@@ -91,7 +91,7 @@ internal sealed class TestStore : IProcessStore
         }
     }
 
-    public Task<WorkLease?> ClaimAsync(WorkKind kind, DateTimeOffset now, DateTimeOffset leaseUntil, CancellationToken ct)
+    public Task<WorkLease?> ClaimAsync(string kind, DateTimeOffset now, DateTimeOffset leaseUntil, CancellationToken ct)
     {
         lock (gate)
         {
@@ -116,8 +116,8 @@ internal sealed class TestStore : IProcessStore
         lock (gate)
         {
             var instance = instances[lease.InstanceId];
-            var item = instance.Work.SingleOrDefault(w => w.Id == lease.Item.Id && w.Kind == lease.Item.Kind);
-            if (item is null || item.Status != WorkStatus.Leased || item.LeaseId != lease.Item.LeaseId)
+            var item = instance.Work.SingleOrDefault(w => w.Id == lease.WorkItem.Id && w.Kind == lease.WorkItem.Kind);
+            if (item is null || item.Status != WorkStatus.Leased || item.LeaseId != lease.WorkItem.LeaseId)
                 return Task.FromResult(false);
             var status = nextAttemptAt.HasValue ? WorkStatus.Pending : error is null ? WorkStatus.Delivered : WorkStatus.Failed;
             Replace(instance, item, item with { Status = status, LeaseId = null, LeaseUntil = null, LastError = error,
