@@ -12,7 +12,7 @@ internal sealed class ProcessWorkWorker(IServiceScopeFactory scopes, TimeProvide
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
         Task.WhenAll(RunAsync(WorkKind.ServiceTask, stoppingToken), RunAsync(WorkKind.Event, stoppingToken));
 
-    private async Task RunAsync(WorkKind kind, CancellationToken ct)
+    private async Task RunAsync(string kind, CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
         {
@@ -39,7 +39,7 @@ internal sealed class ProcessWorkWorker(IServiceScopeFactory scopes, TimeProvide
 
     private async Task ProcessAsync(IServiceProvider services, IProcessStore store, WorkLease lease, CancellationToken ct)
     {
-        var item = lease.Item;
+        var item = lease.WorkItem;
         JsonElement? result = null;
         string? error = null;
         var retry = false;
