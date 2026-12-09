@@ -1,55 +1,56 @@
-import { DemoUserId, Definition, DefinitionSummary, PublishRequest, ApiProblem } from './contracts';
+import type { ApiProblem, DemoUserId, DefinitionSummary, Definition, Instance, Task, HistoryItem,
+  PublishRequest, StartRequest, CompleteTaskRequest, InstanceCommandRequest } from './contracts'
 
 export class ApiError extends Error {
-  public problem: ApiProblem;
-  public status: number;
-
-  constructor(status: number, problem: ApiProblem) {
-    super(problem.title || 'API Error');
-    this.status = status;
-    this.problem = problem;
+  readonly status: number
+  readonly problem: ApiProblem
+  constructor(problem: ApiProblem) {
+    super(problem.detail || problem.title)
+    this.problem = problem
+    this.name = 'ApiError'
+    this.status = problem.status
   }
 }
-
-export const createApiClient = (getUserId: () => DemoUserId) => {
-  const baseUrl = '/api';
-
-  const request = async <T>(path: string, options: RequestInit = {}): Promise<T> => {
-    const headers = new Headers(options.headers || {});
-    headers.set('X-User-Id', getUserId());
-    if (options.body) {
-      headers.set('Content-Type', 'application/json');
+const segment = encodeURIComponent
+export function createApiClient(getUserId: () => DemoUserId) {
+  async function request<T>(path: string, body?: object): Promise<T> {
+    let response: Response
+    try {
+      response = await fetch(path, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: { Accept: 'application/json, application/problem+json', 'X-User-Id': getUserId(),
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+        ...(body === undefined ? { cache: 'no-store' as const } : { body: JSON.stringify(body) }),
+      })
+    } catch (error) {
+      throw new ApiError({ type: 'about:blank', title: 'Ошибка сети', status: 0,
+        detail: error instanceof Error ? error.message : String(error), code: 'network_error' })
     }
-
-    const response = await fetch(`${baseUrl}${path}`, { ...options, headers });
-
+    let data: unknown
+    try { data = await response.json() } catch { data = undefined }
     if (!response.ok) {
-      let problem: ApiProblem;
-      try {
-        problem = await response.json();
-      } catch {
-        problem = {
-          type: 'about:blank',
-          title: 'Ошибка сети',
-          status: response.status,
-          detail: 'Не удалось разобрать ответ сервера',
-          code: 'network_error',
-        };
-      }
-      throw new ApiError(response.status, problem);
+      const p = typeof data === 'object' && data !== null ? data as Partial<ApiProblem> : {}
+      throw new ApiError({ type: p.type ?? 'about:blank', title: p.title ?? `HTTP ${response.status}`,
+        status: response.status, detail: p.detail ?? response.statusText, code: p.code ?? 'http_error',
+        ...(Array.isArray(p.errors) ? { errors: p.errors } : {}) })
     }
-
-    return response.json();
-  };
-
+    if (data === undefined) throw new ApiError({ type: 'about:blank', title: 'Некорректный ответ API',
+      status: response.status, detail: 'Ожидался JSON.', code: 'invalid_response' })
+    return data as T
+  }
+  const instance = (id: string) => `/api/instances/${segment(id)}`
   return {
-    listDefinitions: () => request<DefinitionSummary[]>('/definitions'),
-    getDefinition: (key: string, version: number) => 
-      request<Definition>(`/definitions/${encodeURIComponent(key)}/versions/${version}`),
-    publishDefinition: (key: string, data: PublishRequest) =>
-      request<Definition>(`/definitions/${encodeURIComponent(key)}/versions`, {
-        method: 'POST',
-        body: JSON.stringify(data),
-      }),
-  };
-};
+    listDefinitions: () => request<DefinitionSummary[]>('/api/definitions'),
+    getDefinition: (key: string, version: number) => request<Definition>(`/api/definitions/${segment(key)}/versions/${version}`),
+    publishDefinition: (key: string, body: PublishRequest) => request<Definition>(`/api/definitions/${segment(key)}/versions`, body),
+    startInstance: (body: StartRequest) => request<Instance>('/api/instances', body),
+    getInstance: (id: string) => request<Instance>(instance(id)),
+    getHistory: (id: string) => request<HistoryItem[]>(`${instance(id)}/history`),
+    listTasks: (assigneeId: DemoUserId) => request<Task[]>(`/api/tasks?assigneeId=${segment(assigneeId)}`),
+    completeTask: (id: string, body: CompleteTaskRequest) => request<Instance>(`/api/tasks/${segment(id)}/complete`, body),
+    pauseInstance: (id: string, body: InstanceCommandRequest) => request<Instance>(`${instance(id)}/pause`, body),
+    resumeInstance: (id: string, body: InstanceCommandRequest) => request<Instance>(`${instance(id)}/resume`, body),
+    cancelInstance: (id: string, body: InstanceCommandRequest) => request<Instance>(`${instance(id)}/cancel`, body),
+  }
+}
+export type ApiClient = ReturnType<typeof createApiClient>
