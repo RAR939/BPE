@@ -5,4 +5,13 @@
     <Project Path="src/ProcessEngine.Infrastructure/ProcessEngine.Infrastructure.csproj" />
     <Project Path="src/ProcessEngine.Api/ProcessEngine.Api.csproj" />
   </Folder>
+  <Folder Name="/demo/">
+    <Project Path="demo/test-service/Demo.TestService.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ProcessEngine.Api.Tests/ProcessEngine.Api.Tests.csproj" />
+    <Project Path="tests/ProcessEngine.Application.Tests/ProcessEngine.Application.Tests.csproj" />
+    <Project Path="tests/ProcessEngine.Core.Tests/ProcessEngine.Core.Tests.csproj" />
+    <Project Path="tests/ProcessEngine.Infrastructure.Tests/ProcessEngine.Infrastructure.Tests.csproj" />
+  </Folder>
 </Solution>

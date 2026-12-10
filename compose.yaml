@@ -1,13 +1,56 @@
 services:
   api:
     build: .
+    environment:
+      Store__Mode: ${BPE_STORE_MODE:-Sqlite}
+      Store__SqlitePath: /data/bpe.db
+      Integrations__ValidationBaseUrl: http://test-service:8080
+      Integrations__EventsBaseUrl: http://test-service:8080
+      BPE__DemoFailValidation: ${BPE_DEMO_FAIL_VALIDATION:-false}
+    volumes:
+      - api-data:/data
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:${BPE_API_PORT:-8080}:8080"
+    depends_on:
+      test-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-H", "X-User-Id: supervisor", "http://127.0.0.1:8080/api/definitions"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
   web:
     build: ./web
     environment:
       API_PROXY_TARGET: http://api:8080
     ports:
-      - "127.0.0.1:5173:5173"
+      - "127.0.0.1:${BPE_WEB_PORT:-5173}:5173"
     depends_on:
-      - api
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO /dev/null http://127.0.0.1:5173/ && wget -qO /dev/null http://127.0.0.1:5173/health"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  test-service:
+    build:
+      context: .
+      dockerfile: demo/test-service/Dockerfile
+    environment:
+      Demo__SqlitePath: /data/demo-service.db
+    volumes:
+      - demo-data:/data
+    ports:
+      - "127.0.0.1:${BPE_DEMO_SERVICE_PORT:-8081}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  api-data:
+  demo-data:

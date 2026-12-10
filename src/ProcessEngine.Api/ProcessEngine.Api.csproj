@@ -4,7 +4,4 @@
     <ProjectReference Include="../ProcessEngine.Infrastructure/ProcessEngine.Infrastructure.csproj" />
     <Content Include="../../docs/openapi.yaml" Link="openapi.yaml" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
-  <PropertyGroup Condition="Exists('../ProcessEngine.Infrastructure/Local/StorageRegistration.cs')">
-    <DefineConstants>$(DefineConstants);BPE_STORAGE_IMPLEMENTATION</DefineConstants>
-  </PropertyGroup>
 </Project>
