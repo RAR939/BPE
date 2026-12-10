@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useUser } from '../shared/user';
 
 interface NodePropertiesProps {
   element: any | null;
@@ -17,6 +18,7 @@ export const NodeProperties: React.FC<NodePropertiesProps> = ({
   onTransitionSettingsChange,
   onDefaultFlowChange,
 }) => {
+  const { users } = useUser();
   const [conditionText, setConditionText] = useState('');
   const [conditionError, setConditionError] = useState<string | null>(null);
 
@@ -48,8 +50,7 @@ export const NodeProperties: React.FC<NodePropertiesProps> = ({
         <h4>Пользовательская задача</h4>
         <label style={{ display: 'block', marginBottom: 8 }}>
           Исполнитель (assigneeId)
-          <input
-            type="text"
+          <select
             value={current}
             onChange={(e) => {
               const val = e.target.value;
@@ -59,7 +60,11 @@ export const NodeProperties: React.FC<NodePropertiesProps> = ({
               });
             }}
             style={{ display: 'block', width: '100%', marginTop: 4 }}
-          />
+          >
+            <option value="">— выберите —</option>
+            {current && !users.some(user => user.id === current) && <option value={current}>{current}</option>}
+            {users.map(user => <option key={user.id} value={user.id}>{user.name} ({user.id})</option>)}
+          </select>
         </label>
         <div style={{ fontSize: 12, color: '#888' }}>ID: {id}</div>
       </div>
@@ -74,8 +79,7 @@ export const NodeProperties: React.FC<NodePropertiesProps> = ({
         <h4>Сервисная задача</h4>
         <label style={{ display: 'block', marginBottom: 8 }}>
           Ключ действия (actionKey)
-          <input
-            type="text"
+          <input type="text"
             value={current}
             onChange={(e) => {
               const val = e.target.value;

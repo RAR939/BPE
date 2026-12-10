@@ -26,6 +26,7 @@ const BpmnModelerComponent = forwardRef<BpmnModelerHandle, BpmnModelerProps>(
   ({ xml, onChange, onElementSelect, highlightElementId }, ref) => {
     const containerRef = useRef<HTMLDivElement>(null);
     const modelerRef = useRef<any>(null);
+    const lastXml = useRef<string | null>(null);
 
     useEffect(() => {
       if (!containerRef.current || modelerRef.current) return;
@@ -46,26 +47,24 @@ const BpmnModelerComponent = forwardRef<BpmnModelerHandle, BpmnModelerProps>(
         if (!onChange) return;
         try {
           const result = await modeler.saveXML({ format: true });
-          onChange(result.xml || '');
+          if (!result.xml) return;
+          lastXml.current = result.xml;
+          onChange(result.xml);
         } catch {
           // ignore
         }
       });
 
-      if (xml) {
-        modeler.importXML(xml).catch((err: any) => {
-          console.error('BPMN import error', err);
-        });
-      }
-
       return () => {
         modeler.destroy();
         modelerRef.current = null;
+        lastXml.current = null;
       };
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
     useEffect(() => {
-      if (!modelerRef.current || !xml) return;
+      if (!modelerRef.current || !xml || lastXml.current === xml) return;
+      lastXml.current = xml;
       modelerRef.current.importXML(xml).catch((err: any) => {
         console.error('BPMN re-import error', err);
       });

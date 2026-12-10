@@ -66,8 +66,11 @@ internal static class BpmnDefinition
                     throw Error("duplicate_id", "Duplicate BPMN ID.", id);
             }
             foreach (var property in nodesJson.EnumerateObject())
-                if (!nodes.ContainsKey(property.Name) || property.Value.ValueKind != JsonValueKind.Object)
+            {
+                if (!nodes.TryGetValue(property.Name, out var node) || property.Value.ValueKind != JsonValueKind.Object)
                     throw Error("invalid_node_settings", "Expected settings for an existing node.", property.Name);
+                PayloadRules.ValidateSettings(node, property.Value);
+            }
             foreach (var property in flowsJson.EnumerateObject())
                 if (!flows.ContainsKey(property.Name) || property.Value.ValueKind != JsonValueKind.Object)
                     throw Error("invalid_transition_settings", "Expected settings for an existing flow.", property.Name);

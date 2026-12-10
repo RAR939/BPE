@@ -38,10 +38,15 @@ class Mock:
         def reply(data,status=200): route.fulfill(status=status,json=deepcopy(data),content_type='application/problem+json' if status>=400 else 'application/json')
         def problem(code='invalid_state',status=409): reply(dict(type='about:blank',title='Conflict',status=status,detail='Состояние изменилось',code=code),status)
         assert actor in ('student','secretary','supervisor'), actor
+        if path=='/api/users':
+            return reply([dict(id='student', name='Студент', role='initiator'), dict(id='secretary', name='Секретарь', role='executor'), dict(id='supervisor', name='Руководитель', role='administrator')])
+        if path=='/api/roles':
+            return reply([dict(id='initiator', name='Инициатор', permissions=['start-process']), dict(id='executor', name='Исполнитель', permissions=[]), dict(id='administrator', name='Администратор', permissions=['start-process','publish-process','manage-instances','manage-users'])])
         if path=='/api/definitions': return reply([dict(key=KEY,name='Согласование',latestVersion=2)])
         if path.startswith('/api/definitions/'):
-            assert path==f'/api/definitions/{KEY}/versions/1',path
-            return reply(dict(key=KEY,version=1,name='Согласование',bpmnXml=XML,nodeSettings={},transitionSettings={},publishedAt=AT))
+            assert path in (f'/api/definitions/{KEY}/versions/1', f'/api/definitions/{KEY}/versions/2'),path
+            version = int(path.rsplit('/',1)[1])
+            return reply(dict(key=KEY,version=version,name='Согласование',bpmnXml=XML,nodeSettings={'Start': {'inputFields': {'title': 'string', 'description': 'string'}}, 'SecretaryReview': {'resultFields': {'approved': 'boolean'}}, 'SupervisorReview': {'resultFields': {'approved': 'boolean'}}},transitionSettings={},publishedAt=AT))
         if path=='/api/tasks':
             assert parse_qs(u.query)=={'assigneeId':[actor]}
             node={'secretary':NODES[0],'supervisor':NODES[1]}.get(actor)
@@ -91,11 +96,11 @@ def check(page):
     # Secretary completes in a second tab while the student watches polling.
     second=page.context.new_page(); second.route('**/api/**',mock.handle); second.goto(BASE+'/tasks')
     second.get_by_label('Демопользователь').select_option('secretary'); expect(second.get_by_role('heading',name=NODES[0])).to_be_visible()
-    second.get_by_role('button',name='Завершить задачу').click(); expect(second.get_by_text('Актуальный экземпляр:')).to_contain_text('Running'); second.close()
+    second.get_by_label('Решение',exact=True).select_option('true'); second.get_by_role('button',name='Завершить задачу').click(); expect(second.get_by_text('Актуальный экземпляр:')).to_contain_text('Running'); second.close()
     expect(page.locator('.bpe-active')).to_have_count(1,timeout=7000)
     expect(page.locator('.bpe-active')).to_have_attribute('data-element-id',NODES[1])
     user.select_option('supervisor'); page.get_by_role('link',name='Задачи',exact=True).click()
-    expect(page.get_by_role('heading',name=NODES[1])).to_be_visible(); page.get_by_role('button',name='Завершить задачу').click()
+    expect(page.get_by_role('heading',name=NODES[1])).to_be_visible(); page.get_by_label('Решение',exact=True).select_option('true'); page.get_by_role('button',name='Завершить задачу').click()
     expect(page.get_by_text('Актуальный экземпляр:')).to_contain_text('Completed'); page.get_by_role('link',name='Открыть экземпляр').click()
     expect(page.get_by_test_id('instance-status')).to_contain_text('Completed'); expect(page.locator('.bpe-active')).to_have_count(0)
     expect(page.get_by_text('Approved',exact=True)).to_be_visible(); expect(page.get_by_role('cell',name='TaskCompleted',exact=True)).to_have_count(2)
@@ -103,12 +108,12 @@ def check(page):
     user.select_option('student');page.get_by_role('link',name='Запуск').click();page.get_by_label('Версия').select_option('1');page.get_by_label('Название заявки').fill('Вторая заявка');page.get_by_role('button',name='Запустить').click()
     expect(page.locator('.bpe-active')).to_have_count(2)
     user.select_option('secretary');page.get_by_role('link',name='Задачи',exact=True).click();expect(page.get_by_role('heading',name=NODES[0])).to_be_visible();mock.conflict=True
-    page.get_by_role('button',name='Завершить задачу').click();expect(page.get_by_role('alert')).to_contain_text('invalid_state');expect(page.get_by_text('Открытых задач нет.')).to_be_visible();expect(page.get_by_text('Актуальный экземпляр:')).to_contain_text('Running')
+    page.get_by_label('Решение',exact=True).select_option('true'); page.get_by_role('button',name='Завершить задачу').click();expect(page.get_by_role('alert')).to_contain_text('invalid_state');expect(page.get_by_text('Открытых задач нет.')).to_be_visible();expect(page.get_by_text('Актуальный экземпляр:')).to_contain_text('Running')
     page.get_by_role('link',name='Открыть экземпляр').click();expect(page.locator('.bpe-active')).to_have_count(1)
     user.select_option('student');page.get_by_role('button',name='Отменить').click();expect(page.get_by_test_id('instance-status')).to_contain_text('Cancelled');expect(page.locator('.bpe-active')).to_have_count(0)
     # Blank title is intentionally submitted, not blocked by browser validation.
     page.get_by_role('link',name='Запуск').click();page.get_by_label('Версия').select_option('1');page.get_by_role('button',name='Запустить').click();expect(page.get_by_test_id('instance-status')).to_contain_text('Completed');expect(page.get_by_text('Rejected',exact=True)).to_be_visible()
-    assert all('/versions/1' in path for method,path,actor,body in mock.calls if '/versions/' in path)
+    assert all(body['version']==1 for method,path,actor,body in mock.calls if method=='POST' and path=='/api/instances')
     print('Browser fixtures passed: roles, pinned version, 2→1→0 markers, retry, pause/resume/cancel, conflict, history, empty title.')
 
 if __name__=='__main__':
@@ -125,6 +130,6 @@ if __name__=='__main__':
                 except OSError: time.sleep(.25)
             else: raise RuntimeError('Vite unavailable')
             with sync_playwright() as p:
-                browser=p.chromium.launch();page=browser.new_page();check(page);browser.close()
+                browser=p.chromium.launch();page=browser.new_context().new_page();check(page);browser.close()
         finally:
             proc.terminate();proc.wait(timeout=10)

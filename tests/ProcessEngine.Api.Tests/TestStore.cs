@@ -8,6 +8,7 @@ internal sealed class TestStore : IProcessStore
 {
     private readonly object gate = new();
     private readonly Dictionary<(string Key, int Version), DefinitionVersion> definitions = [];
+    private readonly HashSet<string> archived = new(StringComparer.Ordinal);
     private readonly Dictionary<string, InstanceRecord> instances = new(StringComparer.Ordinal);
     private readonly Dictionary<CommandKey, CommandReceipt> receipts = [];
     public int ForcedConflicts { get; set; }
@@ -21,7 +22,17 @@ internal sealed class TestStore : IProcessStore
     public Task<IReadOnlyList<DefinitionVersion>> ListLatestAsync(CancellationToken ct)
     {
         lock (gate) return Task.FromResult<IReadOnlyList<DefinitionVersion>>(
-            definitions.Values.GroupBy(d => d.Key).Select(group => group.MaxBy(d => d.Version)!).ToArray());
+            definitions.Values.Where(d => !archived.Contains(d.Key)).GroupBy(d => d.Key).Select(group => group.MaxBy(d => d.Version)!).ToArray());
+    }
+
+    public Task<bool> ArchiveDefinitionAsync(string key, CancellationToken ct)
+    {
+        lock (gate)
+        {
+            if (!definitions.Keys.Any(definition => definition.Key == key)) return Task.FromResult(false);
+            archived.Add(key);
+            return Task.FromResult(true);
+        }
     }
 
     public Task<InstanceRecord?> GetInstanceAsync(string id, CancellationToken ct)
@@ -40,13 +51,17 @@ internal sealed class TestStore : IProcessStore
         lock (gate) return Task.FromResult(receipts.GetValueOrDefault(key));
     }
 
-    public Task<CommitResult> PublishAsync(DefinitionVersion draft, CommandReceipt receipt, CancellationToken ct)
+    public Task<CommitResult> PublishAsync(DefinitionVersion draft, CommandReceipt receipt, CancellationToken ct, bool createOnly = false)
     {
         lock (gate)
         {
             if (receipts.TryGetValue(receipt.Key, out var existing))
                 return Task.FromResult(new CommitResult(CommitKind.Duplicate, Receipt: existing));
+            if (archived.Contains(draft.Key))
+                return Task.FromResult(new CommitResult(CommitKind.DefinitionArchived));
             var version = definitions.Keys.Where(key => key.Key == draft.Key).Select(key => key.Version).DefaultIfEmpty().Max() + 1;
+            if (createOnly && version != 1)
+                return Task.FromResult(new CommitResult(CommitKind.Conflict));
             var body = JsonNode.Parse(receipt.BodyJson)!;
             body["version"] = version;
             receipt = receipt with { BodyJson = body.ToJsonString() };
@@ -62,6 +77,8 @@ internal sealed class TestStore : IProcessStore
         {
             if (receipts.TryGetValue(receipt.Key, out var existing))
                 return Task.FromResult(new CommitResult(CommitKind.Duplicate, Receipt: existing));
+            if (archived.Contains(instance.DefinitionKey))
+                return Task.FromResult(new CommitResult(CommitKind.DefinitionArchived));
             if (!instances.TryAdd(instance.Id, instance))
                 return Task.FromResult(new CommitResult(CommitKind.Conflict));
             receipts.Add(receipt.Key, receipt);

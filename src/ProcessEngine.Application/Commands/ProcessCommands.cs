@@ -23,7 +23,7 @@ public sealed class ProcessProblem(int status, string code, string detail, IRead
     public static ProcessProblem Unavailable() => new(503, "store_unavailable", "The store could not complete the operation.");
 }
 
-public sealed class ProcessCommands(IProcessStore store, Engine engine, TimeProvider time)
+public sealed class ProcessCommands(IProcessStore store, Engine engine, TimeProvider time, Func<string, string, bool> can)
 {
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -33,14 +33,21 @@ public sealed class ProcessCommands(IProcessStore store, Engine engine, TimeProv
     private const int CasAttempts = 3;
 
     public async Task<CommandReceipt> PublishAsync(CommandReceipt receipt, string key, string xml,
-        JsonElement nodes, JsonElement flows, CancellationToken ct)
+        JsonElement nodes, JsonElement flows, CancellationToken ct, bool createOnly = false)
     {
         if (await ReplayAsync(receipt, ct) is { } stored)
             return stored;
-        Require(receipt.Key.ActorId == "supervisor");
+        Require(can(receipt.Key.ActorId, ProcessPermissions.PublishProcess));
         var draft = BpmnDefinition.Parse(key, xml, nodes, flows, time.GetUtcNow());
-        return await CommitAsync(store.PublishAsync(draft, WithBody(receipt, 201, Definition(draft)), ct), receipt, ct)
-            ?? throw ProcessProblem.Unavailable();
+        return await CommitAsync(store.PublishAsync(draft, WithBody(receipt, 201, Definition(draft)), ct, createOnly), receipt, ct)
+            ?? throw (createOnly ? new ProcessProblem(409, "definition_exists", "This process key already exists.") : ProcessProblem.Unavailable());
+    }
+
+    public async Task ArchiveDefinitionAsync(string key, string actor, CancellationToken ct)
+    {
+        Require(can(actor, ProcessPermissions.PublishProcess));
+        if (!await store.ArchiveDefinitionAsync(key, ct))
+            throw ProcessProblem.NotFound();
     }
 
     public async Task<CommandReceipt> StartAsync(CommandReceipt receipt, string key, int version,
@@ -48,12 +55,9 @@ public sealed class ProcessCommands(IProcessStore store, Engine engine, TimeProv
     {
         if (await ReplayAsync(receipt, ct) is { } stored)
             return stored;
-        Require(receipt.Key.ActorId == "student");
-        if (key == "department-approval" && (!Has(input, "title", JsonValueKind.String) ||
-            !Has(input, "description", JsonValueKind.String)))
-            throw ProcessProblem.BadRequest();
-
+        Require(can(receipt.Key.ActorId, ProcessPermissions.StartProcess));
         var definition = await GetDefinitionAsync(key, version, ct);
+        PayloadRules.Require(definition.NodeSettings, definition.Graph.StartNodeId, PayloadRules.Input, input);
         var id = Guid.NewGuid().ToString();
         var state = new ExecutionState(id, ProcessStatus.Running, input, new Dictionary<string, JsonElement>(),
             [], [], new Dictionary<string, JobResult>(), null, 0);
@@ -71,18 +75,17 @@ public sealed class ProcessCommands(IProcessStore store, Engine engine, TimeProv
             if (await ReplayAsync(receipt, ct) is { } stored)
                 return stored;
             var record = await store.GetInstanceAsync(id, ct) ?? throw ProcessProblem.NotFound();
+            UserTask? task = null;
             if (taskId is null)
-                Require(record.CreatedBy == receipt.Key.ActorId || receipt.Key.ActorId == "supervisor");
+                Require(record.CreatedBy == receipt.Key.ActorId || can(receipt.Key.ActorId, ProcessPermissions.ManageInstances));
             else
             {
-                var task = record.State.Tasks.SingleOrDefault(task => task.Id == taskId) ?? throw ProcessProblem.NotFound();
+                task = record.State.Tasks.SingleOrDefault(task => task.Id == taskId) ?? throw ProcessProblem.NotFound();
                 Require(task.AssigneeId == receipt.Key.ActorId);
-                if (record.DefinitionKey == "department-approval" &&
-                    (result is not { } value || !(Has(value, "approved", JsonValueKind.True) ||
-                    Has(value, "approved", JsonValueKind.False))))
-                    throw ProcessProblem.BadRequest();
             }
             var definition = await GetDefinitionAsync(record.DefinitionKey, record.Version, ct);
+            if (task is not null)
+                PayloadRules.Require(definition.NodeSettings, task.NodeId, PayloadRules.Result, result);
             InstanceRecord next;
             try
             {
@@ -137,7 +140,7 @@ public sealed class ProcessCommands(IProcessStore store, Engine engine, TimeProv
     public async Task<InstanceRecord> ReadAsync(string id, string actor, CancellationToken ct)
     {
         var record = await store.GetInstanceAsync(id, ct) ?? throw ProcessProblem.NotFound();
-        Require(actor == record.CreatedBy || actor == "supervisor" || record.State.Tasks.Any(t => t.AssigneeId == actor));
+        Require(actor == record.CreatedBy || can(actor, ProcessPermissions.ManageInstances) || record.State.Tasks.Any(t => t.AssigneeId == actor));
         return record;
     }
 
@@ -227,6 +230,10 @@ public sealed class ProcessCommands(IProcessStore store, Engine engine, TimeProv
     private async Task<CommandReceipt?> CommitAsync(Task<CommitResult> operation, CommandReceipt request, CancellationToken ct)
     {
         var result = await operation;
+        if (result.Kind == CommitKind.RemovedAssignee)
+            throw new ProcessProblem(409, "assignee_removed", "The process assigns a task to a deleted user.");
+        if (result.Kind == CommitKind.DefinitionArchived)
+            throw new ProcessProblem(409, "definition_archived", "This process has been archived.");
         if (result.Kind == CommitKind.Conflict)
             return null;
         return result.Receipt is { } receipt ? Match(receipt, request)
@@ -243,8 +250,6 @@ public sealed class ProcessCommands(IProcessStore store, Engine engine, TimeProv
     private static bool IsTerminal(ProcessStatus status) =>
         status is ProcessStatus.Completed or ProcessStatus.Cancelled or ProcessStatus.Failed;
 
-    private static bool Has(JsonElement obj, string name, JsonValueKind kind) =>
-        obj.TryGetProperty(name, out var value) && value.ValueKind == kind;
 
     private static void Require(bool allowed)
     {

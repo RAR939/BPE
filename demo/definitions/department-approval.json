@@ -1,14 +1,15 @@
 {
   "definitionKey": "department-approval",
   "nodeSettings": {
+    "Start": { "inputFields": { "title": "string", "description": "string" } },
     "ValidateRequest": {
       "actionKey": "validate-request"
     },
     "SecretaryReview": {
-      "assigneeId": "secretary"
+      "assigneeId": "secretary", "resultFields": { "approved": "boolean" }
     },
     "SupervisorReview": {
-      "assigneeId": "supervisor"
+      "assigneeId": "supervisor", "resultFields": { "approved": "boolean" }
     }
   },
   "transitionSettings": {

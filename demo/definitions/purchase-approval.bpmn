@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="PurchaseDefinitions" targetNamespace="urn:bpe:demo">
+  <bpmn:process id="PurchaseApproval" name="Согласование закупки" isExecutable="true">
+    <bpmn:startEvent id="Start" />
+    <bpmn:userTask id="BudgetReview" name="Проверка бюджета" />
+    <bpmn:exclusiveGateway id="Decision" default="Decline" />
+    <bpmn:endEvent id="Authorized" />
+    <bpmn:endEvent id="Declined" />
+    <bpmn:sequenceFlow id="Begin" sourceRef="Start" targetRef="BudgetReview" />
+    <bpmn:sequenceFlow id="Reviewed" sourceRef="BudgetReview" targetRef="Decision" />
+    <bpmn:sequenceFlow id="Authorize" sourceRef="Decision" targetRef="Authorized" />
+    <bpmn:sequenceFlow id="Decline" sourceRef="Decision" targetRef="Declined" />
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="PurchaseDiagram">
+    <bpmndi:BPMNPlane id="PurchasePlane" bpmnElement="PurchaseApproval">
+      <bpmndi:BPMNShape id="Start_di" bpmnElement="Start"><dc:Bounds x="132" y="156" width="36" height="36" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BudgetReview_di" bpmnElement="BudgetReview"><dc:Bounds x="220" y="134" width="120" height="80" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Decision_di" bpmnElement="Decision" isMarkerVisible="true"><dc:Bounds x="398" y="150" width="48" height="48" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Authorized_di" bpmnElement="Authorized"><dc:Bounds x="514" y="94" width="36" height="36" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Declined_di" bpmnElement="Declined"><dc:Bounds x="514" y="218" width="36" height="36" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Begin_di" bpmnElement="Begin"><di:waypoint x="168" y="174" /><di:waypoint x="220" y="174" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Reviewed_di" bpmnElement="Reviewed"><di:waypoint x="340" y="174" /><di:waypoint x="398" y="174" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Authorize_di" bpmnElement="Authorize"><di:waypoint x="422" y="150" /><di:waypoint x="422" y="112" /><di:waypoint x="514" y="112" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Decline_di" bpmnElement="Decline"><di:waypoint x="422" y="198" /><di:waypoint x="422" y="236" /><di:waypoint x="514" y="236" /></bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

@@ -1,4 +1,4 @@
-import type { ApiProblem, DemoUserId, DefinitionSummary, Definition, Instance, Task, HistoryItem,
+import type { ApiProblem, ProcessRole, DemoUser, DemoUserId, DefinitionSummary, Definition, Instance, Task, HistoryItem,
   PublishRequest, StartRequest, CompleteTaskRequest, InstanceCommandRequest } from './contracts'
 
 export class ApiError extends Error {
@@ -13,11 +13,11 @@ export class ApiError extends Error {
 }
 const segment = encodeURIComponent
 export function createApiClient(getUserId: () => DemoUserId) {
-  async function request<T>(path: string, body?: object): Promise<T> {
+  async function request<T>(path: string, body?: object, method = body === undefined ? 'GET' : 'POST'): Promise<T> {
     let response: Response
     try {
       response = await fetch(path, {
-        method: body === undefined ? 'GET' : 'POST',
+        method,
         headers: { Accept: 'application/json, application/problem+json', 'X-User-Id': getUserId(),
           ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
         ...(body === undefined ? { cache: 'no-store' as const } : { body: JSON.stringify(body) }),
@@ -26,6 +26,7 @@ export function createApiClient(getUserId: () => DemoUserId) {
       throw new ApiError({ type: 'about:blank', title: 'Ошибка сети', status: 0,
         detail: error instanceof Error ? error.message : String(error), code: 'network_error' })
     }
+    if (response.status === 204) return undefined as T
     let data: unknown
     try { data = await response.json() } catch { data = undefined }
     if (!response.ok) {
@@ -40,6 +41,14 @@ export function createApiClient(getUserId: () => DemoUserId) {
   }
   const instance = (id: string) => `/api/instances/${segment(id)}`
   return {
+    deleteRole: (id: string) => request<void>('/api/roles/' + segment(id), undefined, 'DELETE'),
+    deleteDefinition: (key: string) => request<void>('/api/definitions/' + segment(key), undefined, 'DELETE'),
+    listRoles: () => request<ProcessRole[]>('/api/roles'),
+    createRole: (role: ProcessRole) => request<ProcessRole>('/api/roles', role),
+    deleteUser: (id: string) => request<void>('/api/users/' + segment(id), undefined, 'DELETE'),
+    changeUserRole: (id: string, role: string) => request<DemoUser>('/api/users/' + segment(id) + '/role', { role }, 'PATCH'),
+    listUsers: () => request<DemoUser[]>('/api/users'),
+    createUser: (user: DemoUser) => request<DemoUser>('/api/users', user),
     listDefinitions: () => request<DefinitionSummary[]>('/api/definitions'),
     getDefinition: (key: string, version: number) => request<Definition>(`/api/definitions/${segment(key)}/versions/${version}`),
     publishDefinition: (key: string, body: PublishRequest) => request<Definition>(`/api/definitions/${segment(key)}/versions`, body),

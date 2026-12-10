@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
-import type { DefinitionSummary } from '../shared/api/contracts'
+import type { Definition, DefinitionSummary } from '../shared/api/contracts'
 import { useApi, useUser } from '../shared/user'
 import { executeCommand } from '../shared/commands'
 import { ErrorNotice } from './common'
+import { fieldsFor, PayloadFields, toPayload, type FieldValues } from './PayloadFields'
 export function StartPage() {
-  const api = useApi(), { userId } = useUser(), navigate = useNavigate()
+  const api = useApi(), { userId, can } = useUser(), navigate = useNavigate()
   const [definitions, setDefinitions] = useState<DefinitionSummary[]>([])
   const [key, setKey] = useState(''), [version, setVersion] = useState(0)
-  const [title, setTitle] = useState(''), [description, setDescription] = useState('')
+  const [schema, setSchema] = useState<Definition | null>(null)
+  const [values, setValues] = useState<FieldValues>({})
+  const [schemaError, setSchemaError] = useState<unknown>(null)
   const [loading, setLoading] = useState(true), [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null), [reload, setReload] = useState(0)
   const alive = useRef(false), lock = useRef(false)
@@ -20,12 +23,23 @@ export function StartPage() {
     }).catch(e => { if (live) setError(e) }).finally(() => { if (live) setLoading(false) })
     return () => { live = false }
   }, [api, reload])
+  useEffect(() => {
+    let live = true
+    setSchema(null); setSchemaError(null); setValues({})
+    if (key && version > 0) api.getDefinition(key, version)
+      .then(definition => { if (live) setSchema(definition) })
+      .catch(error => { if (live) setSchemaError(error) })
+    return () => { live = false }
+  }, [api, key, version, reload])
   const selected = definitions.find(d => d.key === key)
+  const currentSchema = schema?.key === key && schema.version === version ? schema : null
+  const fields = currentSchema ? fieldsFor(currentSchema, 'inputFields') : []
   async function start(e: FormEvent) {
-    e.preventDefault(); if (lock.current || userId !== 'student' || !selected || version < 1) return
+    e.preventDefault(); if (lock.current || !can('start-process') || !currentSchema) return
     lock.current = true; setBusy(true); setError(null)
-    const payload = { definitionKey: key, version, input: { title, description } }
+
     try {
+      const payload = { definitionKey: key, version, input: toPayload(fields, values) }
       const instance = await executeCommand(userId, '/api/instances', payload, commandId => api.startInstance({ commandId, ...payload }))
       if (alive.current) navigate(`/instances/${encodeURIComponent(instance.id)}`)
     } catch (e) { if (alive.current) setError(e) }
@@ -38,10 +52,12 @@ export function StartPage() {
       <form className="panel form" onSubmit={start}>
         <label>Определение<select value={key} disabled={busy} onChange={e => { const d = definitions.find(d => d.key === e.target.value); setKey(e.target.value); setVersion(d?.latestVersion ?? 0) }}>{definitions.map(d => <option key={d.key} value={d.key}>{d.name} ({d.key})</option>)}</select></label>
         <label>Версия<select value={version} disabled={busy} onChange={e => setVersion(Number(e.target.value))}>{Array.from({ length: selected?.latestVersion ?? 0 }, (_, i) => i + 1).map(v => <option key={v} value={v}>{v}</option>)}</select></label>
-        <label>Название заявки<input value={title} disabled={busy} onChange={e => setTitle(e.target.value)} /></label>
-        <label>Описание<textarea value={description} disabled={busy} onChange={e => setDescription(e.target.value)} /></label>
-        {userId !== 'student' && <p>Запуск доступен только студенту.</p>}
-        <button className="primary" disabled={busy || userId !== 'student' || !version}>{busy ? 'Запуск…' : 'Запустить'}</button>
+        <ErrorNotice error={schemaError}/>
+        {currentSchema ? <PayloadFields fields={fields} values={values} disabled={busy}
+          onChange={(field, value) => setValues(old => ({ ...old, [field]: value }))} />
+          : !schemaError && <p role="status">Загрузка полей процесса…</p>}
+        {!can('start-process') && <p>У текущего пользователя нет права запуска процессов.</p>}
+        <button className="primary" disabled={busy || !can('start-process') || !currentSchema}>{busy ? 'Запуск…' : 'Запустить'}</button>
       </form>}</>}
   </section>
 }

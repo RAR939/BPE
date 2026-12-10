@@ -12,8 +12,8 @@ const demo = JSON.parse(readFileSync(new URL('data/requests.json', fixture), 'ut
 
 export const definitionKey: string = settings.definitionKey;
 export const [validRequest, invalidRequest]: { title: string; description: string }[] = demo.requests;
-export const apiURL = process.env.BPE_API_URL ?? 'http://127.0.0.1:8080';
-export const serviceURL = process.env.BPE_DEMO_SERVICE_URL ?? 'http://127.0.0.1:8081';
+export const apiURL = process.env.BPE_API_URL!;
+export const serviceURL = process.env.BPE_DEMO_SERVICE_URL!;
 export const storeMode = process.env.BPE_STORE_MODE ?? 'Sqlite';
 
 type User = 'student' | 'secretary' | 'supervisor';
@@ -29,9 +29,9 @@ export async function assertStatus(response: APIResponse, status: number) {
   expect(response.status(), `${response.url()}\n${await response.text()}`).toBe(status);
 }
 
-export async function publish(request: APIRequestContext) {
+export async function publish(request: APIRequestContext, key = definitionKey) {
   const { nodeSettings, transitionSettings } = settings;
-  const response = await request.post(`${apiURL}/api/definitions/${segment(definitionKey)}/versions`, {
+  const response = await request.post(`${apiURL}/api/definitions/${segment(key)}/versions`, {
     headers: headers('supervisor'),
     data: command({ bpmnXml, nodeSettings, transitionSettings }),
   });
@@ -49,7 +49,7 @@ export async function getInstance(request: APIRequestContext, id: string) {
   return response.json();
 }
 
-export async function history(request: APIRequestContext, id: string): Promise<{ kind: string; sequence: number }[]> {
+export async function history(request: APIRequestContext, id: string): Promise<{ kind: string; sequence: number; at: string }[]> {
   const response = await request.get(`${apiURL}${instancePath(id)}/history`, { headers: headers('student') });
   await assertStatus(response, 200);
   return response.json();
@@ -73,10 +73,20 @@ export function lifecycle(request: APIRequestContext, id: string, action: 'pause
 export async function restart(request: APIRequestContext, service: 'api' | 'test-service') {
   const override = process.env.BPE_RESTART_HOOK;
   const cwd = fileURLToPath(root);
-  if (override) {
+  const supervisor = process.env.BPE_E2E_RESTART_URL;
+  const token = process.env.BPE_E2E_RESTART_TOKEN;
+  if (supervisor && token) {
+    const response = await fetch(new URL(service, supervisor), {
+      method: 'POST', headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30_000),
+    });
+    if (!response.ok)
+      throw new Error(`Could not restart ${service}: HTTP ${response.status} ${await response.text()}`);
+  } else if (override) {
     execFileSync(override, [service], { cwd, stdio: 'inherit', timeout: 30_000 });
   } else {
-    execFileSync('docker', ['compose', 'restart', service], { cwd, stdio: 'inherit', timeout: 30_000 });
+    const project = process.env.COMPOSE_PROJECT_NAME;
+    if (!project?.startsWith('bpe-e2e-')) throw new Error('A restart hook is required for external test stands.');
+    execFileSync('docker', ['compose', '-p', project, 'restart', service], { cwd, stdio: 'inherit', timeout: 30_000 });
   }
   await expect.poll(async () => {
     try {

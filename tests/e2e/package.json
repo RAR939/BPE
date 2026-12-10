@@ -3,7 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "playwright test"
+    "test": "node run-isolated.mjs",
+    "test:local": "node run-local.mjs",
+    "test:external": "playwright test"
   },
   "devDependencies": {
     "@playwright/test": "1.65.2",

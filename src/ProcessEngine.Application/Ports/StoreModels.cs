@@ -24,6 +24,6 @@ public static class WorkStatus
 public sealed record WorkItem(string Id, string Kind, string Status, JsonElement Payload, int Attempts, DateTimeOffset NextAttemptAt, DateTimeOffset? LeaseUntil = null, Guid? LeaseId = null, string? LastError = null);
 public sealed record CommandKey(string ActorId, Guid CommandId);
 public sealed record CommandReceipt(CommandKey Key, string Fingerprint, int HttpStatus, string BodyJson);
-public enum CommitKind { Applied, Conflict, Duplicate }
+public enum CommitKind { Applied, Conflict, Duplicate, DefinitionArchived, RemovedAssignee }
 public sealed record CommitResult(CommitKind Kind, long? Revision = null, CommandReceipt? Receipt = null);
 public sealed record WorkLease(string InstanceId, WorkItem WorkItem, long Revision);

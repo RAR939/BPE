@@ -4,6 +4,125 @@ info:
   version: "1.0.0"
 security: [{"DemoUser":[]}]
 paths:
+  /api/roles:
+    get:
+      summary: List process roles
+      responses:
+        '200':
+          description: Process roles
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ProcessRole' }
+    post:
+      summary: Add a process role (requires manage-users)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProcessRole' }
+      responses:
+        '201':
+          description: Role created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProcessRole' }
+        '400': { description: Invalid role details or permission }
+        '403': { description: Missing permission or attempted grant exceeds actor permissions }
+        '409': { description: Role ID already exists or is reserved }
+  /api/roles/{id}:
+    delete:
+      summary: Delete an unassigned custom role
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '204': { description: Role removed or already absent }
+        '403': { description: Actor lacks permission to delete this role }
+        '409': { description: Role is built in or assigned to users }
+  /api/definitions/{key}:
+    delete:
+      summary: Archive a process definition
+      description: Existing instances retain access to their published version.
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '204': { description: Process archived }
+        '403': { description: Actor lacks publish-process permission }
+        '404': { description: Unknown process key }
+  /api/users/{id}:
+    delete:
+      summary: Remove a user while retaining their historical identity
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '204': { description: User removed or already absent }
+        '403': { description: Actor lacks permission to manage this user }
+        '409': { description: Protected user, assignment in use, or concurrent change }
+  /api/users/{id}/role:
+    patch:
+      summary: Reassign a user's role
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: { type: string }
+      responses:
+        '200':
+          description: User with the updated role
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DemoUser' }
+        '400': { description: Unknown destination role }
+        '403': { description: Actor lacks permission to manage either role }
+        '404': { description: Unknown user }
+        '409': { description: Built-in user or concurrent change }
+  /api/users:
+    get:
+      summary: List demo users
+      responses:
+        '200':
+          description: Demo users
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/DemoUser' }
+    post:
+      summary: Add a user (requires manage-users)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DemoUser' }
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DemoUser' }
+        '400': { description: Invalid user details }
+        '403': { description: Missing permission or role grants rights not held by the actor }
+        '409': { description: User ID already exists }
+
   "/health":
     get:
       operationId: "health"
@@ -294,6 +413,15 @@ paths:
           "$ref": "#/components/responses/Problem"
 components:
   securitySchemes:
+    ProcessRole:
+      type: object
+      required: [id, name, permissions]
+      properties:
+        id: { type: string, pattern: '^[a-z][a-z0-9_-]{0,62}$' }
+        name: { type: string, minLength: 1, maxLength: 100 }
+        permissions:
+          type: array
+          items: { type: string, enum: [start-process, publish-process, manage-instances, manage-users] }
     DemoUser:
       type: "apiKey"
       in: "header"
@@ -425,10 +553,27 @@ components:
           type: ["string","null"]
         taskId:
           type: ["string","null"]
+    ProcessRole:
+      type: object
+      required: [id, name, permissions]
+      properties:
+        id: { type: string, pattern: '^[a-z][a-z0-9_-]{0,62}$' }
+        name: { type: string, minLength: 1, maxLength: 100 }
+        permissions:
+          type: array
+          items: { type: string, enum: [start-process, publish-process, manage-instances, manage-users] }
+    DemoUser:
+      type: object
+      required: [id, name, role]
+      properties:
+        id: { type: string, pattern: '^[a-z][a-z0-9_-]{0,62}$' }
+        name: { type: string, minLength: 1, maxLength: 100 }
+        role: { type: string, description: ID of a role from /api/roles }
     PublishRequest:
       type: "object"
       required: ["commandId","bpmnXml","nodeSettings","transitionSettings"]
       properties:
+        createOnly: { type: boolean, default: false, description: Return 409 if the process key already exists }
         commandId:
           type: "string"
           format: "uuid"

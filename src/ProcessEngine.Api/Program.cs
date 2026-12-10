@@ -5,12 +5,14 @@ using ProcessEngine.Application.Commands;
 using ProcessEngine.Application.Ports;
 using ProcessEngine.Infrastructure.Integrations;
 using ProcessEngine.Infrastructure;
+using ProcessEngine.Infrastructure.Local;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<ProcessEngine.Core.Execution.ProcessEngine>();
-builder.Services.AddScoped(services => new ProcessCommands(services.GetService<IProcessStore>() ?? throw ProcessProblem.Unavailable(), services.GetRequiredService<ProcessEngine.Core.Execution.ProcessEngine>(), services.GetRequiredService<TimeProvider>()));
+builder.Services.AddSingleton(_ => new DemoUserDirectory(builder.Configuration["Store:SqlitePath"] ?? Path.Combine("data", "bpe.db")));
+builder.Services.AddScoped(services => new ProcessCommands(services.GetService<IProcessStore>() ?? throw ProcessProblem.Unavailable(), services.GetRequiredService<ProcessEngine.Core.Execution.ProcessEngine>(), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<DemoUserDirectory>().Can));
 builder.Services.AddProcessStorage(builder.Configuration);
 builder.Services.AddHttpClient<HttpValidationHandler>(client =>
 {
@@ -34,7 +36,8 @@ app.Use(async (context, next) =>
     try
     {
         var header = context.Request.Headers["X-User-Id"];
-        if (header.Count != 1 || header[0] is not ("student" or "secretary" or "supervisor"))
+        if (header.Count != 1 || header[0] is not { } id ||
+            context.RequestServices.GetRequiredService<DemoUserDirectory>().Find(id) is null)
             throw new ProcessProblem(401, "unauthorized", "Set X-User-Id to a known demo user.");
         context.Items[ApiContracts.ActorKey] = header[0];
         await next(context);
@@ -62,6 +65,7 @@ var api = app.MapGroup("/api");
 api.MapDefinitions();
 api.MapInstances();
 api.MapTasks();
+api.MapUsers();
 app.Run();
 
 void Configure(HttpClient client, string key)

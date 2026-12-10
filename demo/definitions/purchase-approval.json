@@ -1,0 +1,13 @@
+{
+  "definitionKey": "purchase-approval",
+  "nodeSettings": {
+    "Start": { "inputFields": { "amount": "number", "department": "string" } },
+    "BudgetReview": {
+      "assigneeId": "supervisor",
+      "resultFields": { "authorized": "boolean", "reason": "string" }
+    }
+  },
+  "transitionSettings": {
+    "Authorize": { "condition": { "field": "results.BudgetReview.authorized", "operator": "eq", "value": true } }
+  }
+}

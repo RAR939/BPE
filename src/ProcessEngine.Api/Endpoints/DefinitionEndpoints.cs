@@ -18,6 +18,13 @@ internal static class DefinitionEndpoints
                 ? Results.Ok(ProcessCommands.Definition(await commands.GetDefinitionAsync(key, parsed, ct)))
                 : throw ProcessProblem.NotFound());
 
+        api.MapDelete("/definitions/{key}", async (string key, HttpContext context, ProcessCommands commands,
+            CancellationToken ct) =>
+        {
+            await commands.ArchiveDefinitionAsync(key, Actor(context), ct);
+            return Results.NoContent();
+        });
+
         api.MapPost("/definitions/{key}/versions", async (string key, HttpContext context, ProcessCommands commands,
             CancellationToken ct) =>
         {
@@ -26,8 +33,15 @@ internal static class DefinitionEndpoints
                 return Reply(replay);
             var request = new PublishRequest(receipt.Key.CommandId, Required(body, "bpmnXml", JsonValueKind.String).GetString()!,
                 Required(body, "nodeSettings", JsonValueKind.Object), Required(body, "transitionSettings", JsonValueKind.Object));
+            var createOnly = false;
+            if (body.TryGetProperty("createOnly", out var flag))
+            {
+                if (flag.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    throw ProcessProblem.BadRequest();
+                createOnly = flag.GetBoolean();
+            }
             return Reply(await commands.PublishAsync(receipt, key, request.BpmnXml, request.NodeSettings,
-                request.TransitionSettings, ct));
+                request.TransitionSettings, ct, createOnly));
         });
     }
 }

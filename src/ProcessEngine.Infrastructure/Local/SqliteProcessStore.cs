@@ -34,6 +34,8 @@ public sealed class SqliteProcessStore : IProcessStore
             CREATE TABLE IF NOT EXISTS definition_versions (
                 key TEXT NOT NULL, version INTEGER NOT NULL, record_json TEXT NOT NULL,
                 PRIMARY KEY (key, version));
+            CREATE TABLE IF NOT EXISTS removed_demo_users (id TEXT PRIMARY KEY NOT NULL);
+            CREATE TABLE IF NOT EXISTS archived_definitions (key TEXT NOT NULL PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS instances (
                 id TEXT NOT NULL PRIMARY KEY, revision INTEGER NOT NULL, record_json TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS command_receipts (
@@ -54,7 +56,26 @@ public sealed class SqliteProcessStore : IProcessStore
             SELECT d.record_json FROM definition_versions d
             JOIN (SELECT key, MAX(version) AS version FROM definition_versions GROUP BY key) latest
             ON latest.key = d.key AND latest.version = d.version
+            WHERE d.key NOT IN (SELECT key FROM archived_definitions)
             """).OrderBy(d => d.Key, StringComparer.Ordinal).ToArray());
+
+    public Task<bool> ArchiveDefinitionAsync(string key, CancellationToken ct) =>
+        Write(ct, (db, tx) =>
+        {
+            if (IsArchived(db, tx, key))
+                return true;
+
+            return Execute(db, tx, """
+                INSERT INTO archived_definitions (key)
+                SELECT $key WHERE EXISTS (SELECT 1 FROM definition_versions WHERE key = $key)
+                """, ("$key", key)) == 1;
+        });
+
+    private static bool IsArchived(SqliteConnection db, SqliteTransaction tx, string key)
+    {
+        using var command = Command(db, tx, "SELECT 1 FROM archived_definitions WHERE key = $key", ("$key", key));
+        return command.ExecuteScalar() is not null;
+    }
 
     public Task<InstanceRecord?> GetInstanceAsync(string id, CancellationToken ct) =>
         Read(ct, db => GetInstance(db, null, id));
@@ -68,13 +89,23 @@ public sealed class SqliteProcessStore : IProcessStore
     public Task<CommandReceipt?> GetReceiptAsync(CommandKey key, CancellationToken ct) =>
         Read(ct, db => GetReceipt(db, null, key));
 
-    public Task<CommitResult> PublishAsync(DefinitionVersion draft, CommandReceipt receipt, CancellationToken ct) =>
+    public Task<CommitResult> PublishAsync(DefinitionVersion draft, CommandReceipt receipt, CancellationToken ct, bool createOnly = false) =>
         Commit(ct, receipt, (db, tx) =>
         {
+            if (IsArchived(db, tx, draft.Key))
+                return new(CommitKind.DefinitionArchived);
+            foreach (var assignee in draft.Graph.Nodes.Values.Select(node => node.AssigneeId).OfType<string>().Distinct())
+            {
+                using var removed = Command(db, tx, "SELECT 1 FROM removed_demo_users WHERE id = $id", ("$id", assignee));
+                if (removed.ExecuteScalar() is not null)
+                    return new(CommitKind.RemovedAssignee);
+            }
             using var next = Command(db, tx,
                 "SELECT COALESCE(MAX(version), 0) + 1 FROM definition_versions WHERE key = $key",
                 ("$key", draft.Key));
             var version = checked((int)(long)next.ExecuteScalar()!);
+            if (createOnly && version != 1)
+                return new(CommitKind.Conflict);
             var published = draft with { Version = version };
             var body = JsonNode.Parse(receipt.BodyJson)?.AsObject()
                 ?? throw new JsonException("Publication receipt must contain a JSON object.");
@@ -89,6 +120,8 @@ public sealed class SqliteProcessStore : IProcessStore
     public Task<CommitResult> CreateAsync(InstanceRecord instance, CommandReceipt receipt, CancellationToken ct) =>
         Commit(ct, receipt, (db, tx) =>
         {
+            if (IsArchived(db, tx, instance.DefinitionKey))
+                return new(CommitKind.DefinitionArchived);
             var created = instance with { Revision = 0 };
             var count = Execute(db, tx, """
                 INSERT INTO instances (id, revision, record_json) VALUES ($id, 0, $json)

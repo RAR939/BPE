@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { BpmnModeler, BpmnModelerHandle } from './BpmnModeler';
 import { NodeProperties } from './NodeProperties';
-import { createApiClient } from '../shared/api/client';
+import { useApi } from '../shared/user';
 import type {
   DefinitionSummary,
   Definition,
@@ -10,10 +10,18 @@ import type {
 } from '../shared/api/contracts';
 
 const EMPTY_BPMN_XML = `<?xml version="1.0" encoding="UTF-8"?>
-<bpmn:definitions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" id="Definitions_1" targetNamespace="http://bpmn.io/schema/bpmn" exporter="bpmn-js" exporterVersion="17.0.0">
-  <bpmn:process id="Process_1" isExecutable="false" />
+<bpmn:definitions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="Definitions_1" targetNamespace="http://bpmn.io/schema/bpmn" exporter="bpmn-js" exporterVersion="17.0.0">
+  <bpmn:process id="Process_1" isExecutable="true">
+    <bpmn:startEvent id="Start"><bpmn:outgoing>Finish</bpmn:outgoing></bpmn:startEvent>
+    <bpmn:endEvent id="End"><bpmn:incoming>Finish</bpmn:incoming></bpmn:endEvent>
+    <bpmn:sequenceFlow id="Finish" sourceRef="Start" targetRef="End" />
+  </bpmn:process>
   <bpmndi:BPMNDiagram id="BPMNDiagram_1">
-    <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="Process_1" />
+    <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="Process_1">
+      <bpmndi:BPMNShape id="Start_di" bpmnElement="Start"><dc:Bounds x="140" y="130" width="36" height="36" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_di" bpmnElement="End"><dc:Bounds x="320" y="130" width="36" height="36" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Finish_di" bpmnElement="Finish"><di:waypoint x="176" y="148" /><di:waypoint x="320" y="148" /></bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
   </bpmndi:BPMNDiagram>
 </bpmn:definitions>`;
 
@@ -29,22 +37,25 @@ function uuidv4(): string {
 }
 
 export const EditorPage: React.FC = () => {
-  const api = useMemo(() => createApiClient(() => 'supervisor'), []);
+  const api = useApi();
   const modelerRef = useRef<BpmnModelerHandle>(null);
 
   const [definitions, setDefinitions] = useState<DefinitionSummary[]>([]);
   const [selectedKey, setSelectedKey] = useState<string>('');
+  const [draftKey, setDraftKey] = useState('');
+  const [draftName, setDraftName] = useState('');
   const [versions, setVersions] = useState<number[]>([]);
   const [selectedVersion, setSelectedVersion] = useState<number | null>(null);
 
-  const [definition, setDefinition] = useState<Definition | null>(null);
   const [xml, setXml] = useState<string>(EMPTY_BPMN_XML);
   const [nodeSettings, setNodeSettings] = useState<Record<string, any>>({});
   const [transitionSettings, setTransitionSettings] = useState<Record<string, any>>({});
 
+  const [showProperties, setShowProperties] = useState(false);
   const [selectedElement, setSelectedElement] = useState<any | null>(null);
 
   const [publishing, setPublishing] = useState(false);
+  const [archiving, setArchiving] = useState(false);
   const [publishError, setPublishError] = useState<ApiProblem | null>(null);
   const [highlightElementId, setHighlightElementId] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -77,7 +88,6 @@ export const EditorPage: React.FC = () => {
     api.getDefinition(selectedKey, selectedVersion)
       .then((def: any) => {
         if (cancelled) return;
-        setDefinition(def);
         setXml(def.bpmnXml || EMPTY_BPMN_XML);
         setNodeSettings(def.nodeSettings ?? {});
         setTransitionSettings(def.transitionSettings ?? {});
@@ -86,9 +96,7 @@ export const EditorPage: React.FC = () => {
         setPublishError(null);
         setSuccessMessage(null);
       })
-      .catch(() => {
-        if (!cancelled) setDefinition(null);
-      });
+      .catch(() => { if (!cancelled) setXml(EMPTY_BPMN_XML); });
 
     return () => { cancelled = true; };
   }, [api, selectedKey, selectedVersion]);
@@ -124,15 +132,55 @@ export const EditorPage: React.FC = () => {
     modelerRef.current?.setDefaultFlow(gatewayId, flowId);
   }, []);
 
+  function newProcess() {
+    setSelectedKey('');
+    setSelectedVersion(null);
+    setVersions([]);
+    setDraftKey('');
+    setDraftName('');
+    setXml(EMPTY_BPMN_XML);
+    setNodeSettings({});
+    setTransitionSettings({});
+    setSelectedElement(null);
+    setHighlightElementId(null);
+    setPublishError(null);
+    setSuccessMessage(null);
+  }
+
+  async function archiveProcess() {
+    if (!selectedKey || publishing || archiving ||
+        !window.confirm(`Удалить сценарий «${selectedKey}» из списка? Уже запущенные экземпляры продолжат работу.`)) return;
+    setArchiving(true);
+    setPublishError(null);
+    try {
+      await api.deleteDefinition(selectedKey);
+      setDefinitions(current => current.filter(item => item.key !== selectedKey));
+      newProcess();
+      setSuccessMessage('Сценарий удалён из списка');
+    } catch (error: any) {
+      setPublishError(error.problem ?? { type: 'about:blank', title: 'Не удалось удалить сценарий',
+        status: 0, detail: error.message, code: 'archive_error' });
+    } finally { setArchiving(false); }
+  }
+
+  const creating = !selectedKey;
+  const validDraft = /^[a-z][a-z0-9_-]{0,62}$/.test(draftKey.trim()) && draftName.trim() !== '';
   const handlePublish = async () => {
-    if (!modelerRef.current) return;
+    if (!modelerRef.current || (creating && !validDraft)) return;
     setPublishing(true);
     setPublishError(null);
     setSuccessMessage(null);
     setHighlightElementId(null);
 
     try {
-      const currentXml = await modelerRef.current.exportXml();
+      let currentXml = await modelerRef.current.exportXml();
+      if (creating) {
+        const document = new DOMParser().parseFromString(currentXml, 'application/xml');
+        const process = document.getElementsByTagNameNS('http://www.omg.org/spec/BPMN/20100524/MODEL', 'process')[0];
+        if (!process) throw new Error('В схеме отсутствует процесс.');
+        process.setAttribute('name', draftName.trim());
+        currentXml = new XMLSerializer().serializeToString(document);
+      }
       const existingElementIds = new Set<string>();
       const modeler = modelerRef.current.getModeler();
       if (modeler) {
@@ -152,16 +200,16 @@ export const EditorPage: React.FC = () => {
 
       const request: PublishRequest = {
         commandId: uuidv4(),
+        ...(creating ? { createOnly: true } : {}),
         bpmnXml: currentXml,
         nodeSettings: cleanedNodeSettings,
         transitionSettings: cleanedTransitionSettings,
       };
 
-      const key = selectedKey || 'new-process';
+      const key = selectedKey || draftKey.trim();
       const published = await api.publishDefinition(key, request);
 
       setSuccessMessage(`Опубликована версия ${published.version}`);
-      setDefinition(published);
       setXml(published.bpmnXml);
       setNodeSettings(published.nodeSettings ?? {});
       setTransitionSettings(published.transitionSettings ?? {});
@@ -191,19 +239,24 @@ export const EditorPage: React.FC = () => {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', fontFamily: 'sans-serif' }}>
-      <div style={{ display: 'flex', gap: 12, alignItems: 'center', padding: '8px 16px', borderBottom: '1px solid #ddd', background: '#fafafa', flexWrap: 'wrap' }}>
+    <div className="process-editor">
+      <div className="editor-toolbar">
         <strong>Редактор процессов</strong>
+        <button type="button" disabled={publishing || archiving} onClick={newProcess}>Новый процесс</button>
         <label>
           Определение:{' '}
-          <select value={selectedKey} onChange={(e) => setSelectedKey(e.target.value)}>
-            <option value="">— выберите —</option>
+          <select value={selectedKey} disabled={publishing || archiving} onChange={(e) => e.target.value ? setSelectedKey(e.target.value) : newProcess()}>
+            <option value="">Новый процесс</option>
             {definitions.map((d: any) => (
               <option key={d.key} value={d.key}>{d.key} (v{d.latestVersion})</option>
             ))}
           </select>
         </label>
-        {versions.length > 0 && (
+        {creating && <>
+          <label>Ключ процесса <input value={draftKey} onChange={event => setDraftKey(event.target.value)} placeholder="purchase-approval" maxLength={63} /></label>
+          <label>Название процесса <input value={draftName} onChange={event => setDraftName(event.target.value)} maxLength={120} /></label>
+        </>}
+        {!creating && versions.length > 0 && (
           <label>
             Версия:{' '}
             <select value={selectedVersion ?? ''} onChange={(e) => setSelectedVersion(Number(e.target.value))}>
@@ -211,9 +264,11 @@ export const EditorPage: React.FC = () => {
             </select>
           </label>
         )}
-        <button onClick={handlePublish} disabled={publishing || !xml} style={{ padding: '4px 12px' }}>
+        <button onClick={handlePublish} disabled={publishing || archiving || !xml || (creating && !validDraft)} style={{ padding: '4px 12px' }}>
           {publishing ? 'Публикация…' : 'Опубликовать'}
         </button>
+        {!creating && <button type="button" className="danger" disabled={publishing || archiving}
+          onClick={() => void archiveProcess()}>{archiving ? 'Удаляем…' : 'Удалить сценарий'}</button>}
         {successMessage && <span style={{ color: '#2f855a' }}>{successMessage}</span>}
       </div>
 
@@ -238,8 +293,8 @@ export const EditorPage: React.FC = () => {
         </div>
       )}
 
-      <div style={{ display: 'flex', flex: 1, minHeight: 0 }}>
-        <div style={{ flex: 1, position: 'relative' }}>
+      <div className="editor-workspace">
+        <div className="editor-canvas">
           <BpmnModeler
             ref={modelerRef}
             xml={xml}
@@ -248,7 +303,8 @@ export const EditorPage: React.FC = () => {
             highlightElementId={highlightElementId}
           />
         </div>
-        <div style={{ width: 320, borderLeft: '1px solid #ddd', overflowY: 'auto', background: '#fff' }}>
+        <button type="button" className="editor-properties-toggle" aria-expanded={showProperties} aria-controls="editor-properties" onClick={() => setShowProperties(open => !open)}>{showProperties ? 'Скрыть свойства' : 'Свойства элемента'}</button>
+        <aside id="editor-properties" className={showProperties ? 'editor-properties is-open' : 'editor-properties'}>
           <NodeProperties
             element={selectedElement}
             nodeSettings={nodeSettings}
@@ -257,7 +313,7 @@ export const EditorPage: React.FC = () => {
             onTransitionSettingsChange={handleTransitionSettingsChange}
             onDefaultFlowChange={handleDefaultFlowChange}
           />
-        </div>
+        </aside>
       </div>
     </div>
   );
