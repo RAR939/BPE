@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useImperativeHandle, forwardRef } from 'react';
 // @ts-ignore
 import BpmnJS from 'bpmn-js/lib/Modeler';
+import type EventBus from 'diagram-js/lib/core/EventBus';
 // @ts-ignore
 import 'bpmn-js/dist/assets/diagram-js.css';
 // @ts-ignore
@@ -35,7 +36,7 @@ const BpmnModelerComponent = forwardRef<BpmnModelerHandle, BpmnModelerProps>(
 
       modelerRef.current = modeler;
 
-      const eventBus = modeler.get('eventBus');
+      const eventBus = modeler.get<EventBus>('eventBus');
       eventBus.on('selection.changed', (e: any) => {
         const selected = e.newSelection?.[0] ?? null;
         onElementSelect?.(selected);

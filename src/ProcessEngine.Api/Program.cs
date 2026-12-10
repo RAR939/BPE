@@ -4,18 +4,14 @@ using ProcessEngine.Api.Workers;
 using ProcessEngine.Application.Commands;
 using ProcessEngine.Application.Ports;
 using ProcessEngine.Infrastructure.Integrations;
-#if BPE_STORAGE_IMPLEMENTATION
-using ProcessEngine.Infrastructure.Local;
-#endif
+using ProcessEngine.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<ProcessEngine.Core.Execution.ProcessEngine>();
 builder.Services.AddScoped(services => new ProcessCommands(services.GetService<IProcessStore>() ?? throw ProcessProblem.Unavailable(), services.GetRequiredService<ProcessEngine.Core.Execution.ProcessEngine>(), services.GetRequiredService<TimeProvider>()));
-#if BPE_STORAGE_IMPLEMENTATION
 builder.Services.AddProcessStorage(builder.Configuration);
-#endif
 builder.Services.AddHttpClient<HttpValidationHandler>(client =>
 {
     Configure(client, "ValidationBaseUrl");
